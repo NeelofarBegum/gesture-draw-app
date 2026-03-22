@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Pro Gesture Drawing App</title>
+  <style>
+    body {
+      text-align: center;
+      font-family: Arial;
+      background: #111;
+      color: white;
+    }
+    canvas {
+      border: 2px solid white;
+      border-radius: 10px;
+    }
+    video {
+      position: absolute;
+      right: 10px;
+      bottom: 10px;
+      width: 200px;
+      border-radius: 15px;
+    }
+    button {
+      padding: 10px;
+      margin: 10px;
+      font-size: 16px;
+    }
+  </style>
+</head>
+<body>
+
+<h1>🎨 Pro Gesture Drawing App</h1>
+<p>👉 Draw | 🤏 Stop | ✌️ Color | 🤟 Size | ✋ Clear</p>
+
+<button onclick="saveImage()">💾 Save Drawing</button>
+
+<br>
+
+<canvas id="canvas" width="800" height="500"></canvas>
+<video id="video" autoplay playsinline></video>
+
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+
+<script>
+const canvas = document.getElementById("canvas");
+const ctx = canvas.getContext("2d");
+const video = document.getElementById("video");
+
+let drawing = false;
+let prevX = 0;
+let prevY = 0;
+
+let colors = ["cyan", "red", "yellow", "lime", "pink"];
+let colorIndex = 0;
+let brushSize = 3;
+
+// Save image
+function saveImage() {
+  const link = document.createElement('a');
+  link.download = 'drawing.png';
+  link.href = canvas.toDataURL();
+  link.click();
+}
+
+// Start camera
+navigator.mediaDevices.getUserMedia({ video: true })
+.then(stream => {
+  video.srcObject = stream;
+});
+
+// Setup MediaPipe
+const hands = new Hands({
+  locateFile: (file) => {
+    return `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`;
+  }
+});
+
+hands.setOptions({
+  maxNumHands: 1,
+  minDetectionConfidence: 0.7,
+  minTrackingConfidence: 0.7
+});
+
+hands.onResults(results => {
+  if (results.multiHandLandmarks) {
+    const lm = results.multiHandLandmarks[0];
+
+    const index = lm[8];
+    const thumb = lm[4];
+
+    const x = index.x * canvas.width;
+    const y = index.y * canvas.height;
+
+    const dist = Math.hypot(
+      thumb.x - index.x,
+      thumb.y - index.y
+    );
+
+    // Detect fingers open
+    const fingerUp = (tip, pip) => tip.y < pip.y;
+
+    const indexUp = fingerUp(lm[8], lm[6]);
+    const middleUp = fingerUp(lm[12], lm[10]);
+    const ringUp = fingerUp(lm[16], lm[14]);
+    const pinkyUp = fingerUp(lm[20], lm[18]);
+
+    // ✋ Open hand → Clear
+    if (indexUp && middleUp && ringUp && pinkyUp) {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      return;
+    }
+
+    // 🤏 Pinch → Stop drawing
+    if (dist < 0.05) {
+      drawing = false;
+      return;
+    }
+
+    // ✌️ Two fingers → Change color
+    if (indexUp && middleUp && !ringUp && !pinkyUp) {
+      colorIndex = (colorIndex + 1) % colors.length;
+      return;
+    }
+
+    // 🤟 Three fingers → Increase brush size
+    if (indexUp && middleUp && ringUp && !pinkyUp) {
+      brushSize += 1;
+      if (brushSize > 15) brushSize = 3;
+      return;
+    }
+
+    // 👉 Draw
+    if (indexUp && !middleUp) {
+      if (!drawing) {
+        prevX = x;
+        prevY = y;
+        drawing = true;
+      }
+
+      ctx.beginPath();
+      ctx.moveTo(prevX, prevY);
+      ctx.lineTo(x, y);
+      ctx.strokeStyle = colors[colorIndex];
+      ctx.lineWidth = brushSize;
+      ctx.stroke();
+
+      prevX = x;
+      prevY = y;
+    }
+  }
+});
+
+// Connect camera
+const camera = new Camera(video, {
+  onFrame: async () => {
+    await hands.send({ image: video });
+  },
+  width: 640,
+  height: 480
+});
+
+camera.start();
+</script>
+
+</body>
+</html>
